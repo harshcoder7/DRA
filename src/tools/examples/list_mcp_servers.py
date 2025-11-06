@@ -136,6 +136,37 @@ tools = await mcp_manager.register_stdio_server(
 #     url="http://localhost:8931/sse" # Using SSE endpoint from docs
 # )
 """
+    },
+    {
+        "name": "Context7",
+        "description": "Up-to-date code documentation and examples for libraries and frameworks",
+        "repo": "https://github.com/upstash/context7",
+        "install_command": "npm install -g @upstash/context7-mcp",
+        "run_command": "npx -y @upstash/context7-mcp@latest",
+        "transport_modes": ["stdio", "http"],
+        "default_port": None,
+        "example": """
+# Connect via stdio (recommended)
+tools = await mcp_manager.register_stdio_server(
+    name="context7",
+    command="npx",
+    args=["-y", "@upstash/context7-mcp@latest"]
+)
+
+# Connect via stdio with API key (for higher rate limits and private repos)
+# Requires CONTEXT7_API_KEY environment variable or add to secrets
+# tools = await mcp_manager.register_stdio_server(
+#     name="context7",
+#     command="npx",
+#     args=["-y", "@upstash/context7-mcp@latest", "--api-key", "YOUR_API_KEY"]
+# )
+
+# Connect via HTTP
+# tools = await mcp_manager.register_http_server(
+#     name="context7",
+#     base_url="https://mcp.context7.com/mcp"
+# )
+"""
     }
 ]
 

@@ -38,6 +38,15 @@ class ResearchRequest(BaseModel):
     database_info: Optional[List[Dict[str, Any]]] = Field(
         None, description="Information about uploaded databases for text2sql functionality"
     )
+    webhook_url: Optional[str] = Field(
+        None, description="URL to POST completion notification when research finishes"
+    )
+    webhook_on_complete: bool = Field(
+        False, description="Whether to send webhook callback on research completion"
+    )
+    webhook_headers: Optional[Dict[str, str]] = Field(
+        None, description="Custom headers to include in webhook callback (e.g., {'x-api-key': 'your-key'})"
+    )
 
 
 class ResearchResponse(BaseModel):
@@ -104,3 +113,4 @@ class StreamResponse(BaseModel):
 
     stream_url: str = Field(..., description="URL to connect for streaming updates")
     message: str = Field(..., description="Status message")
+    session_id: Optional[str] = Field(None, description="Unique session ID for tracking")

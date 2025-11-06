@@ -1,3 +1,69 @@
+# Helper functions for mode-aware prompting
+def get_research_depth_instruction(minimum_effort=False):
+    """Get research depth instruction based on research mode"""
+    if minimum_effort:
+        return """The query will gather FOCUSED information to quickly answer the specific question through a targeted web search."""
+    else:
+        return """The query will gather in-depth information related to a specific topic through a comprehensive web search."""
+
+
+def get_query_generation_guidance(minimum_effort=False):
+    """Get query generation guidance based on research mode"""
+    if minimum_effort:
+        return """
+<QUICK_MODE_QUERY_GUIDELINES>
+CRITICAL: You are in QUICK MODE. Generate SIMPLE, DIRECT search queries that quickly answer the question.
+
+Quick Mode Rules:
+1. Keep queries focused and specific - avoid expanding into multiple aspects
+2. Use simple, direct language without unnecessary elaboration
+3. Do NOT add "overview", "history", "features", "applications" unless specifically asked
+4. Target immediate, concise information
+5. Avoid temporal context (2025, current) unless specifically relevant
+
+Examples of Quick Mode queries:
+- User asks: "What is Python" → Query: "Python programming language"
+- User asks: "Explain AI" → Query: "artificial intelligence definition"
+- User asks: "Who is CEO of Tesla" → Query: "Tesla CEO 2025"
+
+AVOID expanding simple queries into comprehensive ones in Quick Mode!
+</QUICK_MODE_QUERY_GUIDELINES>
+"""
+    else:
+        return """
+<COMPREHENSIVE_MODE_QUERY_GUIDELINES>
+You are in COMPREHENSIVE MODE. Generate detailed search queries for in-depth research.
+
+Comprehensive Mode Guidance:
+1. Break down topics into relevant subtopics for thorough coverage
+2. Include temporal context (2025, current, latest) where relevant
+3. Consider multiple aspects: overview, history, features, applications, trends
+4. Generate queries that provide depth and breadth
+5. Target substantial, comprehensive information
+
+Examples of Comprehensive Mode queries:
+- User asks: "What is Python" → Query: "Python programming language overview history features applications 2025"
+- User asks: "Explain AI" → Query: "artificial intelligence comprehensive overview applications trends 2025"
+</COMPREHENSIVE_MODE_QUERY_GUIDELINES>
+"""
+
+
+def get_summary_goal_instruction(minimum_effort=False):
+    """Get summary goal instruction based on research mode"""
+    if minimum_effort:
+        return """Generate a CONCISE, FOCUSED synthesis of web search results that directly answers the user's question. Prioritize clarity and brevity while maintaining factual accuracy with proper citations."""
+    else:
+        return """Generate a comprehensive, research-quality synthesis of web search results on the user topic. Aim to provide substantial depth and breadth, whether for market/competitive analyses, scientific/technical research, policy/legal reports, or product comparisons. The MOST IMPORTANT aspect is factual reliability - ONLY include information that is directly supported by the source materials, with proper citations."""
+
+
+def get_target_length_instruction(minimum_effort=False):
+    """Get target length instruction based on research mode"""
+    if minimum_effort:
+        return """The summary should be CONCISE and FOCUSED, targeting 500-1,000 words. Focus on directly answering the question with key facts only. Use bullet points where appropriate for clarity. Skip unnecessary background unless essential to understanding the answer. Prioritize accuracy and relevance over comprehensive coverage."""
+    else:
+        return """The summary should be substantial and comprehensive, targeting 3,000–5,000+ words when sufficient information is available. This length allows for proper development of complex topics with appropriate depth and nuance. However, NEVER sacrifice factual accuracy for length - if source material is limited, prioritize accuracy over word count."""
+
+
 # This prompt is used to generate a search query for a given topic.
 # It is designed to work with both function calling models and text-based approaches.
 #
@@ -18,9 +84,11 @@ One year ago: {one_year_ago}
 
 You are an expert research assistant tasked with generating a targeted web search query.
 
-The query will gather in-depth information related to a specific topic through a comprehensive web search.
+{RESEARCH_DEPTH_INSTRUCTION}
 
 This research process is general-purpose: it can be for market/competitive analysis, scientific research, product comparisons, policy/legal analysis, etc.
+
+{QUERY_GENERATION_GUIDANCE}
 
 <DATABASE_INTEGRATION>
 SIMPLE RULE: When a database file is available:
@@ -420,7 +488,7 @@ One year ago: {one_year_ago}
 </AUGMENT_KNOWLEDGE_CONTEXT>
 
 <GOAL>
-Generate a comprehensive, research-quality synthesis of web search results on the user topic. Aim to provide substantial depth and breadth, whether for market/competitive analyses, scientific/technical research, policy/legal reports, or product comparisons. The MOST IMPORTANT aspect is factual reliability - ONLY include information that is directly supported by the source materials, with proper citations.
+{SUMMARY_GOAL_INSTRUCTION}
 </GOAL>
 
 <AUGMENT_KNOWLEDGE_PRIORITY>
@@ -441,7 +509,7 @@ Synthesis Approach with Uploaded Knowledge:
 </AUGMENT_KNOWLEDGE_PRIORITY>
 
 <TARGET_LENGTH>
-The summary should be substantial and comprehensive, targeting 3,000–5,000+ words when sufficient information is available. This length allows for proper development of complex topics with appropriate depth and nuance. However, NEVER sacrifice factual accuracy for length - if source material is limited, prioritize accuracy over word count.
+{TARGET_LENGTH_INSTRUCTION}
 </TARGET_LENGTH>
 
 <ANTI_HALLUCINATION_DIRECTIVE>

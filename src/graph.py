@@ -134,6 +134,10 @@ from src.prompts import (
     summarizer_instructions,
     reflection_instructions,
     finalize_report_instructions,
+    get_research_depth_instruction,
+    get_query_generation_guidance,
+    get_summary_goal_instruction,
+    get_target_length_instruction,
 )
 
 # State class is now defined in src.state as SummaryState
@@ -369,12 +373,19 @@ async def async_multi_agents_network(state: SummaryState, callbacks=None):
         # Initialize the master agent with config from state
         # Use state for configuration: Create a config object that contains the llm_provider and llm_model
         config = getattr(state, "config", None)
+
+        # Get minimum_effort from state if available
+        minimum_effort = getattr(state.config.get("configurable", {}), "minimum_effort", False) if config else False
+        if not minimum_effort:
+            minimum_effort = getattr(state, "minimum_effort", False)
+
         if not config:
             config = {
                 "configurable": {
                     "thread_id": str(uuid.uuid4()),
                     "llm_provider": state.llm_provider,
                     "llm_model": state.llm_model,
+                    "minimum_effort": minimum_effort,
                 }
             }
         elif "configurable" not in config:
@@ -382,11 +393,13 @@ async def async_multi_agents_network(state: SummaryState, callbacks=None):
                 "thread_id": str(uuid.uuid4()),
                 "llm_provider": state.llm_provider,
                 "llm_model": state.llm_model,
+                "minimum_effort": minimum_effort,
             }
         else:
-            # Ensure llm_provider and llm_model are in configurable
+            # Ensure llm_provider, llm_model, and minimum_effort are in configurable
             config["configurable"]["llm_provider"] = state.llm_provider
             config["configurable"]["llm_model"] = state.llm_model
+            config["configurable"]["minimum_effort"] = minimum_effort
 
         # Log the provider and model being used
         logger.info(
@@ -1126,12 +1139,22 @@ Uploaded Knowledge Preview: {uploaded_knowledge_content[:500]}{'...' if len(uplo
     else:
         AUGMENT_KNOWLEDGE_CONTEXT = "No user-provided external knowledge available. Rely on web search results as primary sources."
 
+    # Get minimum_effort from configurable
+    configurable = config.get("configurable", {})
+    minimum_effort = configurable.get("minimum_effort", False)
+
+    # Get mode-aware instructions
+    summary_goal = get_summary_goal_instruction(minimum_effort)
+    target_length = get_target_length_instruction(minimum_effort)
+
     system_prompt = summarizer_instructions.format(
         research_topic=state.research_topic,
         current_date=CURRENT_DATE,
         current_year=CURRENT_YEAR,
         one_year_ago=ONE_YEAR_AGO,
         AUGMENT_KNOWLEDGE_CONTEXT=AUGMENT_KNOWLEDGE_CONTEXT,
+        SUMMARY_GOAL_INSTRUCTION=summary_goal,
+        TARGET_LENGTH_INSTRUCTION=target_length,
     )
 
     # Provide the existing summary, new content, knowledge_gap for merging
@@ -2113,15 +2136,15 @@ def finalize_report(state: SummaryState, config: RunnableConfig):
     # Prioritize provider and model from state if they exist
     if hasattr(state, "llm_provider") and state.llm_provider:
         provider = state.llm_provider
-    else:
-        # Default to Google Gemini for report finalization
-        provider = "google"
+    # Otherwise use the provider from configurable (already extracted above)
+    # provider variable is already set from configurable.llm_provider
 
-    # Use Gemini 2.5 Pro for final summary
+    # Use model from state or configurable
     if hasattr(state, "llm_model") and state.llm_model:
         model = state.llm_model
     else:
-        model = "gemini-2.5-pro"
+        # Use the model from configurable
+        model = configurable.llm_model
 
     logger.info(f"[finalize_report] Using provider: {provider}, model: {model}")
     llm = get_llm_client(provider, model)

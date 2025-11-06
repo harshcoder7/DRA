@@ -145,7 +145,14 @@ There are several MCP servers available that you can use with this integration:
 4. **Math MCP Server**: Simple example providing math operations
    - See the `math_server.py` example in this repository
 
-5. **Other MCP Servers**: More servers are available in the [MCP servers repository](https://github.com/modelcontextprotocol/servers/tree/main/src)
+5. **Context7 MCP Server**: Up-to-date code documentation and examples
+   - GitHub: https://github.com/upstash/context7
+   - Installation: `npm install -g @upstash/context7-mcp`
+   - Usage: `npx -y @upstash/context7-mcp@latest`
+   - Features: Provides current documentation for libraries and frameworks
+   - Optional: Get API key at https://context7.com/dashboard for higher rate limits
+
+6. **Other MCP Servers**: More servers are available in the [MCP servers repository](https://github.com/modelcontextprotocol/servers/tree/main/src)
 
 ## Creating Your Own MCP Server
 

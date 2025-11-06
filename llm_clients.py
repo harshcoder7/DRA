@@ -31,8 +31,8 @@ GOOGLE_CLOUD_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT")
 GOOGLE_CLOUD_LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
 
 # Token limit configurations for different providers
-# OpenAI token limits
-OPENAI_MAX_TOKENS = 30000
+# OpenAI token limits (GPT-4o max: 16384)
+OPENAI_MAX_TOKENS = 16384
 
 # Anthropic token limits
 ANTHROPIC_CLAUDE_4_MAX_TOKENS = 50000  # Claude 4 Sonnet (new flagship model)

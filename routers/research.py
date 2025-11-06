@@ -105,12 +105,16 @@ async def deep_research(request: ResearchRequest, background_tasks: BackgroundTa
             database_info=request.database_info,  # Pass database information
             uploaded_files=request.uploaded_files,  # Pass uploaded file IDs
             steering_enabled=request.steering_enabled,  # Pass steering flag
+            webhook_url=request.webhook_url,  # Pass webhook URL
+            webhook_on_complete=request.webhook_on_complete,  # Pass webhook flag
+            webhook_headers=request.webhook_headers,  # Pass webhook headers
         )
 
         # Return the stream URL
         return StreamResponse(
             stream_url=stream_url,
             message="Research started. Connect to the stream URL to receive updates.",
+            session_id=stream_id,
         )
 
     # Handle non-streaming case (synchronous execution)
@@ -135,6 +139,8 @@ async def deep_research(request: ResearchRequest, background_tasks: BackgroundTa
                 database_info=request.database_info,  # Pass database information
                 uploaded_files=request.uploaded_files,  # Pass uploaded file IDs
                 steering_enabled=request.steering_enabled,  # Pass steering flag
+                webhook_url=request.webhook_url,  # Pass webhook URL
+                webhook_on_complete=request.webhook_on_complete,  # Pass webhook flag
             )
 
             logger.info(

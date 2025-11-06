@@ -1,0 +1,573 @@
+CLAUDE CODE SLASH COMMANDS DOCUMENTATION
+================================================================================
+# Claude Code
+
+Claude Code is an agentic coding tool that lives in your terminal, understands your codebase, and helps you code faster through natural language commands. It acts as an AI pair programmer that can execute routine tasks, explain complex code, handle git workflows, and manage your development environment. Available as a terminal application, VS Code extension, or through GitHub integration, Claude Code provides an interactive interface powered by Anthropic's Claude AI models.
+
+The tool integrates deeply with your development workflow through customizable hooks, slash commands, and permission controls. It supports multiple AI providers (Anthropic, OpenAI, AWS Bedrock, Google Vertex), provides real-time file editing with automatic tracking, and includes built-in safeguards for code review and validation. Claude Code uses a sophisticated permission system that allows fine-grained control over file access, bash commands, and tool usage, making it suitable for professional development environments.
+
+## Installation and Basic Usage
+
+Install Claude Code globally via npm and launch it in any project directory.
+
+```bash
+# Install Claude Code globally
+npm install -g @anthropic-ai/claude-code
+
+# Navigate to your project
+cd /path/to/your/project
+
+# Launch Claude Code in interactive mode
+claude
+
+# Or use headless mode for single commands
+claude --headless "explain the main.js file"
+
+# Use with specific AI provider
+ANTHROPIC_API_KEY=your_key claude
+
+# Launch with custom settings
+claude --settings /path/to/settings.json
+```
+
+## Slash Commands
+
+Execute custom workflows through user-defined slash commands.
+
+```bash
+# Inside Claude Code terminal
+
+# Built-in commands
+/help             # Get help with Claude Code
+/bug              # Report a bug
+/model            # Switch AI model
+/rewind           # Undo code changes to a previous state
+/usage            # Check plan limits and API usage
+/cost             # View API costs and token usage
+/context          # Check context usage
+/memory           # View memory management
+/add-dir          # Add directory to context
+/mcp              # Manage MCP servers
+/plugin           # Manage plugins (install, enable, disable)
+/doctor           # Validate configuration and diagnose issues
+/clear            # Clear conversation history
+/config           # Configure Claude Code settings
+
+# Custom slash commands (defined in .claude/commands/)
+/commit-push-pr   # Commit changes, push, and create PR
+/dedupe           # Find duplicate GitHub issues
+```
+
+### Creating Custom Slash Commands
+
+```markdown
+# File: .claude/commands/deploy.md
+---
+allowed-tools: Bash(npm:*), Bash(git:*)
+description: Build and deploy to production
+---
+
+## Your task
+
+1. Run `npm run build`
+2. Run `npm run test`
+3. If tests pass, deploy with `npm run deploy`
+4. Tag the release with current version
+```
+
+## Permission System
+
+Control what Claude Code can access and modify with granular permissions.
+
+```json
+{
+  "permissions": {
+    "allowedTools": [
+      "Read(/app/src/**)",
+      "Edit(/app/src/**/*.js)",
+      "Bash(git status:*)",
+      "Bash(npm install:*)",
+      "Bash(python:*)"
+    ],
+    "deniedTools": [
+      "Bash(rm -rf:*)",
+      "Edit(/config/secrets.json)"
+    ]
+  },
+  "permissionMode": "ask"
+}
+```
+
+### Permission Modes
+
+```bash
+# Start with automatic edit acceptance
+claude --permission-mode acceptEdits
+
+# Ask before every tool use
+claude --permission-mode ask
+
+# Validate permissions
+claude /doctor
+
+# Example permission patterns
+# Read all TypeScript files
+"Read(**/*.ts)"
+
+# Allow git commands with output redirection
+"Bash(git:*)"  # Matches: git status > output.txt
+
+# Allow Python scripts in specific directory
+"Bash(python /app/scripts/*)"
+```
+
+## Hooks System
+
+Intercept and validate tool execution with pre/post hooks.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /path/to/validator.py"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "npm run lint"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+### Bash Command Validator Hook
+
+```python
+#!/usr/bin/env python3
+import json
+import re
+import sys
+
+VALIDATION_RULES = [
+    (r"^grep\b", "Use 'rg' instead of 'grep'"),
+    (r"^rm -rf", "Dangerous command blocked")
+]
+
+def validate_command(command: str) -> list[str]:
+    issues = []
+    for pattern, message in VALIDATION_RULES:
+        if re.search(pattern, command):
+            issues.append(message)
+    return issues
+
+def main():
+    input_data = json.load(sys.stdin)
+
+    if input_data.get("tool_name") != "Bash":
+        sys.exit(0)
+
+    command = input_data.get("tool_input", {}).get("command", "")
+    issues = validate_command(command)
+
+    if issues:
+        for message in issues:
+            print(f"• {message}", file=sys.stderr)
+        sys.exit(2)  # Block tool call
+
+if __name__ == "__main__":
+    main()
+```
+
+## GitHub Issue Deduplication Script
+
+Automatically find and mark duplicate GitHub issues.
+
+```bash
+# Usage via slash command
+/dedupe issue-number
+
+# Direct script execution
+./scripts/auto-close-duplicates.ts
+```
+
+### Auto-Close Duplicates Implementation
+
+```typescript
+#!/usr/bin/env bun
+
+interface GitHubIssue {
+  number: number;
+  title: string;
+  user: { id: number };
+  created_at: string;
+}
+
+interface GitHubComment {
+  id: number;
+  body: string;
+  created_at: string;
+  user: { type: string; id: number };
+}
+
+async function githubRequest<T>(
+  endpoint: string,
+  token: string,
+  method: string = 'GET',
+  body?: any
+): Promise<T> {
+  const response = await fetch(`https://api.github.com${endpoint}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github.v3+json",
+      "User-Agent": "auto-close-duplicates-script",
+      ...(body && { "Content-Type": "application/json" }),
+    },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `GitHub API failed: ${response.status} ${response.statusText}`
+    );
+  }
+
+  return response.json();
+}
+
+// Script searches for duplicates and auto-closes after 3 days
+```
+
+## Environment Configuration
+
+```bash
+# API Keys
+export ANTHROPIC_API_KEY=sk-ant-...
+export OPENAI_API_KEY=sk-...
+
+# AWS Bedrock
+export AWS_REGION=us-west-2
+export AWS_ACCESS_KEY_ID=...
+export AWS_SECRET_ACCESS_KEY=...
+
+# Google Vertex
+export GOOGLE_APPLICATION_CREDENTIALS=/path/to/credentials.json
+export GOOGLE_CLOUD_PROJECT=project-id
+export GOOGLE_CLOUD_LOCATION=us-central1
+
+# Claude Code Settings
+export CLAUDE_BASH_NO_LOGIN=1  # Skip login shell
+export ANTHROPIC_DEFAULT_SONNET_MODEL=claude-sonnet-4-5
+export NO_PROXY=localhost,127.0.0.1  # Bypass proxy
+
+# Launch with environment
+ANTHROPIC_API_KEY=sk-ant-... claude
+```
+
+## Plugin System
+
+Extend Claude Code with custom commands, agents, hooks, and MCP servers from marketplaces.
+
+```bash
+# Inside Claude Code terminal
+/plugin install                    # Install plugins from marketplaces
+/plugin enable security-guidance   # Enable a plugin
+/plugin disable security-guidance  # Disable a plugin
+/plugin marketplace                # Browse available plugins
+/plugin validate                   # Validate plugin structure
+
+# Available built-in plugins:
+# - security-guidance: Security reminder hooks for potential vulnerabilities
+# - pr-review-toolkit: Comprehensive PR review agents
+# - agent-sdk-dev: Claude Agent SDK development tools
+# - feature-dev: Feature development agents
+# - commit-commands: Git commit workflow commands
+```
+
+### Plugin Configuration
+
+```json
+{
+  "extraKnownMarketplaces": [
+    {
+      "name": "company-plugins",
+      "url": "https://github.com/your-org/claude-plugins"
+    }
+  ]
+}
+```
+
+### Creating Custom Plugins
+
+```
+my-plugin/
+├── .claude-plugin/
+│   └── plugin.json
+├── commands/
+│   └── my-command.md
+├── agents/
+│   └── my-agent.md
+└── hooks/
+    └── hooks.json
+```
+
+Plugin documentation: https://docs.claude.com/en/docs/claude-code/plugins
+
+## MCP Server Integration
+
+Connect external tools and services through Model Context Protocol (MCP) servers.
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@anthropic-ai/mcp-server-github"],
+      "oauth": {
+        "clientId": "your-client-id",
+        "clientSecret": "your-client-secret",
+        "scopes": ["repo", "issues"]
+      }
+    },
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/allowed/files"]
+    }
+  }
+}
+```
+
+### Using MCP Servers
+
+```bash
+# Enable/disable MCP servers by @-mentioning them
+@github help
+
+# Or manage in /mcp command
+/mcp
+
+# MCP servers provide tools that Claude can use
+# Example: GitHub MCP server provides issue search, PR management, etc.
+```
+
+## Advanced Features
+
+### History Search
+
+```bash
+# Inside Claude Code, press Ctrl-R to search command history
+# Type to filter, Enter to select, Esc to cancel
+```
+
+### Edit Prompt in External Editor
+
+```bash
+# Press Ctrl-G to open your prompt in your system's configured text editor
+# Useful for multi-line prompts or complex edits
+```
+
+### Thinking Mode
+
+```bash
+# Toggle thinking mode with Tab key (sticky across sessions)
+# Temporarily disable with /t in your prompt
+# Shows Claude's reasoning process
+```
+
+### Context Management
+
+```bash
+# Check context usage
+/context
+
+# Add directory to context
+/add-dir src/components
+
+# Memory management
+/memory
+```
+
+### Cost Tracking
+
+```bash
+# View API usage and costs
+/cost
+
+# Check plan limits
+/usage
+```
+
+### Model Selection
+
+```bash
+# Switch models interactively
+/model
+
+# Or specify at launch
+claude --model claude-opus-4
+
+# Available aliases: sonnet, opus, opusplan
+```
+
+### Session Management
+
+```bash
+# Rewind conversation to undo changes
+/rewind
+
+# Clear conversation
+/clear
+
+# Save session state (automatic)
+# Resume from last session on next launch
+```
+
+## VS Code Extension
+
+```bash
+# Install from VS Code marketplace
+# Search for "Claude Code"
+
+# Or via command line
+code --install-extension anthropic.claude-code
+
+# Use Cmd/Ctrl+Shift+P to open Claude Code
+# Drag and drop files into chat
+# Access "Open in Terminal" from login screen
+```
+
+## Configuration File Examples
+
+### Complete settings.json
+
+```json
+{
+  "permissions": {
+    "allowedTools": [
+      "Read(**/*.{js,ts,json,md})",
+      "Edit(**/*.{js,ts})",
+      "Bash(git:*)",
+      "Bash(npm:*)",
+      "Bash(node:*)"
+    ],
+    "deniedTools": [
+      "Edit(/config/secrets.json)",
+      "Bash(rm -rf:*)"
+    ]
+  },
+  "permissionMode": "acceptEdits",
+  "spinnerTipsEnabled": true,
+  "hooks": {
+    "PreToolUse": [],
+    "PostToolUse": []
+  },
+  "statusLine": {
+    "enabled": true,
+    "format": "{{model}} | {{tokens}}"
+  },
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@anthropic-ai/mcp-server-github"],
+      "oauth": {
+        "clientId": "your-client-id",
+        "clientSecret": "your-client-secret",
+        "scopes": ["repo", "issues"]
+      }
+    }
+  },
+  "extraKnownMarketplaces": [
+    {
+      "name": "company-plugins",
+      "url": "https://github.com/your-org/claude-plugins"
+    }
+  ]
+}
+```
+
+## Git Workflow Integration
+
+```bash
+# Inside Claude Code
+user: "Commit my changes and create a PR"
+
+# Claude will:
+# 1. Run git status and git diff
+# 2. Create a new branch if on main
+# 3. Stage relevant files
+# 4. Create commit with appropriate message
+# 5. Push to origin
+# 6. Create PR via gh cli
+
+# Example commit format:
+git commit -m "$(cat <<'EOF'
+Add user authentication feature
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+EOF
+)"
+
+# Create PR with template
+gh pr create --title "Add authentication" --body "$(cat <<'EOF'
+## Summary
+- Implement JWT authentication
+- Add login/logout endpoints
+- Create auth middleware
+
+## Test plan
+- [ ] Test login flow
+- [ ] Test token validation
+- [ ] Test logout
+
+🤖 Generated with [Claude Code](https://claude.ai/code)
+EOF
+)"
+```
+
+## Error Handling and Debugging
+
+```bash
+# Enable debug logging
+claude --debug
+
+# Check logs (migrated to file in 1.0.123+)
+tail -f ~/.claude/debug.log
+
+# Validate configuration
+claude /doctor
+
+# Common issues and fixes:
+# - OAuth errors: Check token expiration with /usage
+# - Permission denied: Update settings.json allowedTools
+# - Path issues: Use POSIX format on Windows (//c/Users/...)
+# - Hook failures: Check exit codes (1=stderr, 2=block+stderr)
+# - Plugin issues: Run /plugin validate to check plugin structure
+# - MCP server issues: Check /mcp for server status
+```
+
+---
+
+# Summary
+
+Claude Code is a comprehensive AI-powered development assistant that integrates seamlessly into terminal and IDE workflows. It excels at routine development tasks including code generation, refactoring, debugging, git operations, and project management. The tool's natural language interface allows developers to describe what they want rather than how to do it, significantly accelerating development velocity while maintaining code quality through built-in validation and review mechanisms. With native VS Code extension support and GitHub integration, Claude Code meets developers wherever they work.
+
+The extensibility model through plugins, hooks, slash commands, MCP servers, and permission controls makes Claude Code suitable for teams of any size, from solo developers to large organizations with strict security requirements. The plugin system enables sharing custom commands, agents, and workflows across teams through marketplace repositories. MCP server integration extends Claude Code's capabilities to external services and APIs while maintaining security boundaries. With support for multiple AI providers (Anthropic, OpenAI, AWS Bedrock, Google Vertex), cross-platform compatibility, and deep integration with developer tools (git, npm, GitHub CLI), Claude Code serves as a flexible foundation for AI-augmented software development. Whether used for quick one-off tasks via headless mode or as a persistent coding companion in interactive sessions, Claude Code adapts to diverse development workflows while maintaining security and control.
+
+================================================================================
+

@@ -136,11 +136,32 @@ Query Generation Strategy:
             else:
                 AUGMENT_KNOWLEDGE_CONTEXT = "No user-provided external knowledge available. Generate queries based on the research topic and knowledge gaps."
 
-            # Import the query_writer_instructions prompt
-            from src.prompts import query_writer_instructions
+            # Import the query_writer_instructions prompt and helper functions
+            from src.prompts import (
+                query_writer_instructions,
+                get_research_depth_instruction,
+                get_query_generation_guidance,
+            )
 
             # Import async client getter
             from llm_clients import get_async_llm_client
+
+            # Get minimum_effort from config if available
+            minimum_effort = False
+            if self.config:
+                minimum_effort = self.config.get("configurable", {}).get("minimum_effort", False)
+
+            # Debug logging
+            self.logger.info(f"[decompose_topic] minimum_effort={minimum_effort} from config={self.config.get('configurable', {}) if self.config else 'None'}")
+
+            # Get mode-aware instructions
+            research_depth = get_research_depth_instruction(minimum_effort)
+            query_guidance = get_query_generation_guidance(minimum_effort)
+
+            # Debug logging for mode-aware instructions
+            self.logger.info(f"[decompose_topic] Using QUICK MODE: {minimum_effort}")
+            if minimum_effort:
+                self.logger.info(f"[decompose_topic] QUICK MODE ACTIVE - Simple queries expected")
 
             # Get steering context if available
             steering_context = ""
@@ -214,7 +235,17 @@ TOOL SELECTION:
                 AUGMENT_KNOWLEDGE_CONTEXT=AUGMENT_KNOWLEDGE_CONTEXT,
                 DATABASE_CONTEXT=database_context,
                 steering_context=steering_context,
+                RESEARCH_DEPTH_INSTRUCTION=research_depth,
+                QUERY_GENERATION_GUIDANCE=query_guidance,
             )
+
+            # Debug: Log a snippet of formatted prompt to verify QUICK MODE instructions were included
+            if "QUICK_MODE" in formatted_prompt:
+                quick_mode_idx = formatted_prompt.find("QUICK_MODE")
+                prompt_snippet = formatted_prompt[max(0, quick_mode_idx-50):quick_mode_idx+300]
+                self.logger.info(f"[decompose_topic] QUICK MODE found in prompt: {prompt_snippet[:250]}")
+            else:
+                self.logger.warning(f"[decompose_topic] QUICK_MODE NOT found in formatted_prompt!")
 
             # Append existing_tasks_context after formatting (so it's not part of the template)
             if existing_tasks_context:

@@ -10,6 +10,7 @@ import time
 from asyncio import Queue
 import re
 import random
+import requests
 
 from src.graph import create_graph
 from src.state import SummaryState  # Import the SummaryState class for type checking
@@ -508,6 +509,60 @@ class ResearchService:
                 return f"<Object of type {type(obj).__name__} (not serializable)>"
 
     @staticmethod
+    async def send_webhook_callback(
+        webhook_url: str,
+        result_data: Dict[str, Any],
+        max_retries: int = 3,
+        custom_headers: Optional[Dict[str, str]] = None
+    ):
+        """Send webhook callback with research results"""
+        if not webhook_url:
+            return
+
+        logger.info(f"[WEBHOOK] Sending callback to: {webhook_url}")
+
+        # Prepare payload
+        payload = {
+            "timestamp": datetime.datetime.utcnow().isoformat(),
+            **result_data
+        }
+
+        # Prepare headers (merge custom headers with default)
+        headers = {"Content-Type": "application/json"}
+        if custom_headers:
+            headers.update(custom_headers)
+            logger.info(f"[WEBHOOK] Using custom headers: {list(custom_headers.keys())}")
+
+        # Try to send webhook with retries
+        for attempt in range(max_retries):
+            try:
+                response = requests.post(
+                    webhook_url,
+                    json=payload,
+                    headers=headers,
+                    timeout=30
+                )
+
+                if response.status_code >= 200 and response.status_code < 300:
+                    logger.info(f"[WEBHOOK] Successfully sent callback (attempt {attempt + 1}/{max_retries})")
+                    return
+                else:
+                    logger.warning(f"[WEBHOOK] Failed with status {response.status_code} (attempt {attempt + 1}/{max_retries})")
+
+            except requests.exceptions.Timeout:
+                logger.warning(f"[WEBHOOK] Timeout (attempt {attempt + 1}/{max_retries})")
+            except requests.exceptions.ConnectionError as e:
+                logger.warning(f"[WEBHOOK] Connection error (attempt {attempt + 1}/{max_retries}): {str(e)}")
+            except Exception as e:
+                logger.error(f"[WEBHOOK] Unexpected error (attempt {attempt + 1}/{max_retries}): {str(e)}")
+
+            # Wait before retry (exponential backoff)
+            if attempt < max_retries - 1:
+                await asyncio.sleep(2 ** attempt)
+
+        logger.error(f"[WEBHOOK] Failed to send callback after {max_retries} attempts")
+
+    @staticmethod
     async def conduct_research(
         query: str,
         extra_effort: bool = False,
@@ -522,6 +577,9 @@ class ResearchService:
         uploaded_files: Optional[List[str]] = None,
         steering_enabled: bool = False,
         database_info: Optional[List[Dict[str, Any]]] = None,
+        webhook_url: Optional[str] = None,
+        webhook_on_complete: bool = False,
+        webhook_headers: Optional[Dict[str, str]] = None,
     ):
         """Conduct research on a given query, putting events onto a queue if provided."""
         if streaming and not queue:
@@ -1803,19 +1861,78 @@ class ResearchService:
                 # Log the final result
                 logger.info(f"Final cleaned report length: {len(cleaned_report or '')}")
 
-            # Create a complete event with properly cleaned report
+            # Create a complete event with properly cleaned report and full response data
             complete_event = {
                 "event_type": "research_complete",
                 "data": {
                     "message": "Research process completed successfully. You can view the full report.",
                     "report": cleaned_report,
+                    # Include full ResearchResponse fields for API compatibility
+                    "running_summary": cleaned_report or "No report generated.",
+                    "research_complete": True,
+                    "research_loop_count": (
+                        state.research_loop_count
+                        if hasattr(state, "research_loop_count")
+                        else 0
+                    ),
+                    "sources_gathered": (
+                        state.sources_gathered
+                        if hasattr(state, "sources_gathered")
+                        else []
+                    ),
+                    "web_research_results": (
+                        state.web_research_results
+                        if hasattr(state, "web_research_results")
+                        else []
+                    ),
+                    "source_citations": (
+                        state.source_citations
+                        if hasattr(state, "source_citations")
+                        else {}
+                    ),
+                    "benchmark_mode": (
+                        state.benchmark_mode
+                        if hasattr(state, "benchmark_mode")
+                        else False
+                    ),
+                    "benchmark_result": (
+                        state.benchmark_result
+                        if hasattr(state, "benchmark_result")
+                        else None
+                    ),
+                    "visualizations": (
+                        state.visualizations
+                        if hasattr(state, "visualizations")
+                        else []
+                    ),
+                    "base64_encoded_images": (
+                        state.base64_encoded_images
+                        if hasattr(state, "base64_encoded_images")
+                        else []
+                    ),
+                    "visualization_paths": (
+                        state.visualization_paths
+                        if hasattr(state, "visualization_paths")
+                        else []
+                    ),
+                    "code_snippets": (
+                        state.code_snippets
+                        if hasattr(state, "code_snippets")
+                        else []
+                    ),
+                    "uploaded_knowledge": uploaded_data_content,
+                    "analyzed_files": (
+                        state.analyzed_files
+                        if hasattr(state, "analyzed_files")
+                        else []
+                    ),
                 },
                 "timestamp": datetime.datetime.now().isoformat(),
             }
 
             # Put the complete event directly on the queue to avoid EventBuffer filtering
             try:
-                # Apply one final cleaning pass to ensure no JSON or code blocks are present
+                # Apply cleaning only to report fields, not structured data (sources, citations, etc.)
                 if complete_event["data"]["report"]:
                     complete_event["data"]["report"] = (
                         event_buffer._clean_content_for_frontend(
@@ -1823,9 +1940,12 @@ class ResearchService:
                         )
                     )
 
-                # EMERGENCY FINAL FILTER: Use the emergency cleaner on the complete event
-                # to ensure NO JSON or Python code slips through
-                event_buffer._clean_all_string_content(complete_event)
+                if complete_event["data"]["running_summary"]:
+                    complete_event["data"]["running_summary"] = (
+                        event_buffer._clean_content_for_frontend(
+                            complete_event["data"]["running_summary"]
+                        )
+                    )
 
                 # Log the first part of the report being sent to verify it's clean
                 if complete_event["data"]["report"]:
@@ -1847,7 +1967,7 @@ class ResearchService:
                     from models.research import ResearchResponse
 
                     # Create and return a ResearchResponse object
-                    return ResearchResponse(
+                    response = ResearchResponse(
                         running_summary=cleaned_report or "No report generated.",
                         research_complete=True,
                         research_loop_count=(
@@ -1907,6 +2027,19 @@ class ResearchService:
                             else []
                         ),
                     )
+
+                    # Send webhook callback if configured
+                    if webhook_on_complete and webhook_url:
+                        try:
+                            await ResearchService.send_webhook_callback(
+                                webhook_url=webhook_url,
+                                result_data=response.dict(),
+                                custom_headers=webhook_headers
+                            )
+                        except Exception as webhook_err:
+                            logger.error(f"[WEBHOOK] Error sending callback: {webhook_err}")
+
+                    return response
                 else:  # streaming but no queue
                     logger.warning(
                         f"Streaming research for {stream_id}, but queue is None. Cannot send complete_event."
